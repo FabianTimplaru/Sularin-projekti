@@ -23,7 +23,8 @@ function broadcastMeasurement(measurement: Measurement) {
 
 // Enable CORS for the whitelisted origins
 app.use(cors({
-    origin: process.env.ALLOWED_ORIGINS?.split(',').map((origin) => origin.trim() ?? [])
+    origin: process.env.ALLOWED_ORIGINS?.split(',')
+        .map((origin) => origin.trim()) ?? []
 }));
 
 // Middleware to parse JSON request bodies
@@ -168,7 +169,7 @@ app.use((err: unknown, req: Request, res: Response, next: NextFunction) => {
 });
 
 // Start the server
-if (!process.env.API_TOKEN?.trim() && !process.env.SETTINGS_TOKEN) {
+if (!process.env.API_TOKEN?.trim() || !process.env.SETTINGS_TOKEN) {
     console.error("API_TOKEN is not set in the environment variables. The server will not start.");
     process.exit(1);
 }
