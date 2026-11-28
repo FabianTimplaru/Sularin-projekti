@@ -3,13 +3,11 @@
 #include "hardware/adc.h"
 #include "pico/cyw43_arch.h"
 #include "lwip/netif.h" // Tarvitaan IP-osoitteen lukemiseen
-#include "lwip/tcp.h"
-#include "wifi_config.h" // Omat salasanat
+#include "wifi_config.h"
 #include "dht11.h"
-#include <string.h>
-#include <stdlib.h>
 #include "pico_led.h"
 #include "bootsel_button.h"
+#include "network.h"
 
 // Määritellään pinnit
 #define POWER_PIN 15
@@ -22,149 +20,28 @@
 #define DEFAULT_DRY_ADC 1342.0f
 #define DEFAULT_WET_ADC 3200.0f
 
-static volatile uint32_t network_request_start_time = 0;
-static volatile bool is_sending = false;
-static volatile bool waiting_for_settings = false;
-static volatile bool trigger_fetch = false;
+static bool trigger_fetch = false;
 float moisture_threshold = 30.0f;
-void fetch_settings(void);
-// 1342 ADC on mitä realistisesti tarkottaa kuiva multa, ei multa jossa olisi 0g vettä
-// Kuiva ja märkä ADC (0% ja 100%) 
+
+// Kuiva ja märkä ADC (0 % ja 100 %) 
 float dry_adc = DEFAULT_DRY_ADC;
 float wet_adc = DEFAULT_WET_ADC;
 bool is_custom_calibrated = false;
 
 typedef enum {
-    STATE_NORMAL, // Normaalitoiminta
-    STATE_CALIBRATE_INIT, // siirtymä kalibrointitilaan. 5 sekuntia painiketta pohjassa normaalitilassa siirtää tänne. 10 sekuntia pohjassa resetoi ja siirrytään takaisin normaalitilaan.
-    STATE_CALIBRATE_DRY, // Odotetaan kuivan mullan kalibrointia
-    STATE_CALIBRATE_WET // Odotetaan märän mullan
+    STATE_NORMAL,         // Normaalitoiminta
+    STATE_CALIBRATE_INIT, // 5 s painallus siirtää tänne; 10 s resetoi tehdasasetukset
+    STATE_CALIBRATE_DRY,  // Odotetaan kuivan mullan kalibrointia
+    STATE_CALIBRATE_WET   // Odotetaan märän mullan kalibrointia
 } system_state_t;
 
 system_state_t current_state = STATE_NORMAL;
 
 float calculate_moisture(uint16_t adc);
-// 1. Tämä funktio laukeaa automaattisesti, kun backend vastaa (Kuitti!)
-static err_t http_recv_cb(void *arg, struct tcp_pcb *tpcb, struct pbuf *p, err_t err)
+
+// Mullankosteusanturin lukufunktio
+uint16_t read_soil_adc(void) 
 {
-    if (p == NULL)
-    { // Yhteys suljettiin palvelimen toimesta
-        tcp_close(tpcb);
-        is_sending = false;
-        return ERR_OK;
-    }
-
-    char buffer[512];
-    uint16_t copy_len = p->len < (sizeof(buffer) - 1) ? p->len : (sizeof(buffer)-1);
-    memcpy(buffer, p->payload, copy_len);
-    buffer[copy_len] = '\0';
-
-    printf("Vastaus backendilta:\n%s\n", buffer);
-    const char *key = "\"minMoistureThreshold\":";
-    char *threshold_pos = strstr(buffer, key);
-
-if (threshold_pos != NULL)
-{
-    threshold_pos += strlen(key);
-    moisture_threshold = atof(threshold_pos);
-    printf("Backendin raja-arvo paivittyi: %.1f %%\n\n",moisture_threshold);
-} 
-
-if (waiting_for_settings)
-{
-    waiting_for_settings = false;
-}
-else
-{
-    // Käsketään pääsilmukkaa hakemaan asetukset myöhemmin!
-    trigger_fetch = true; 
-}
-
-
-    led_play_sequence(SEQ_BACKEND_OK);
-    tcp_recved(tpcb, p->tot_len); // Kerrotaan verkkopiirille, että data otettiin vastaan
-    pbuf_free(p);                 // Vapautetaan muisti
-    return ERR_OK;
-}
-
-static void http_err_cb(void *arg, err_t err)
-{
-    printf("\n[VERKKOVIRHE] LwIP-virhe (koodi %d)! Yhteys katkesi.\n", err);
-    is_sending = false;
-    waiting_for_settings = false;
-    led_play_sequence(SEQ_BACKEND_ERR); // "0001"
-}
-
-// Tämä funktio laukeaa automaattisesti, kun yhteys backendiin on auki
-static err_t http_connected_cb(void *arg, struct tcp_pcb *tpcb, err_t err)
-{
-    if (err != ERR_OK)
-    {
-        printf("Yhteys backendiin epaonnistui! kättelyssä!\n");
-        is_sending = false;
-        waiting_for_settings = false;
-        return err;
-    }
-    char *request = (char *)arg; // Haetaan lähetettävä JSON-teksti
-
-    // Kerrotaan Picolle, mihin funktioon mennään, kun vastaus saapuu
-    tcp_recv(tpcb, http_recv_cb);
-
-    // Lähetetään HTTP POST -pyyntö matkaan
-    tcp_write(tpcb, request, strlen(request), TCP_WRITE_FLAG_COPY);
-    tcp_output(tpcb);
-    printf("Data lahetetty!\n");
-
-    return ERR_OK;
-}
-
-//GET/api/settings 
-void fetch_settings()
-{
-    waiting_for_settings = true;
-    is_sending = true;
-
-    network_request_start_time = to_ms_since_boot(get_absolute_time());
-
-    static char http_request[200];
-
-    snprintf(http_request,
-             sizeof(http_request),
-             "GET /api/settings HTTP/1.1\r\n"
-             "Host: %s:3000\r\n"
-             "Connection: close\r\n"
-             "\r\n",
-             SERVER_ADDRESS);
-    cyw43_arch_lwip_begin();
-
-    struct tcp_pcb *pcb = tcp_new();
-
-    if (pcb != NULL)
-    {
-        ip_addr_t server_ip;
-        ipaddr_aton(SERVER_ADDRESS, &server_ip);
-
-        tcp_arg(pcb, http_request);
-        tcp_err(pcb, http_err_cb);
-
-        tcp_connect(pcb,
-                    &server_ip,
-                    3000,
-                    http_connected_cb);
-
-        printf("Haetaan asetukset backendilta... ");
-    } 
-    else 
-    {
-        printf("Virhe: Ei voitu luoda tcp_pcb-oliota asetusten hakuun.\n");
-        is_sending = false;
-        waiting_for_settings = false;
-    }
-    cyw43_arch_lwip_end();
-}
-
-// Mullankosteusanturin funktio read_soil_adc
-uint16_t read_soil_adc(void) {
     gpio_put(POWER_PIN, 1);
     sleep_ms(10);
     uint16_t raw_value = adc_read();
@@ -172,48 +49,46 @@ uint16_t read_soil_adc(void) {
     return raw_value;
 }
 
-
 int main()
 {
-    // Alustetaan standarditulostus (mahdollistaa printf-käytön USB:n kautta)
     stdio_init_all();
     
-    // Alustetaan Pico W:n CYW43-verkkopiiri
     if (cyw43_arch_init())
     {
         printf("Virhe: Wi-Fi-piirin alustus epaonnistui!\n");
         return -1;
     }
 
-    // Määritetään ajastukset toiminnoille:
+    // Määritellään ajastukset toiminnoille
+    const uint32_t sensor_wait_time = 2000;   // 2 sekuntia
+    const uint32_t sensor_sample_count = 300; // 300 * 2 s = 10 minuuttia
+    bool first_send = true; 
+    const int first_send_dht_target = 1; // Haluttu määrä onnistuneita DHT-lukuja
+    const int first_send_max_tries  = 3; // Katto yrityksille (3 * 2 s = 6 s)
     
-    const uint32_t sensor_wait_time = 2000; // mittausten väli: 2 sekuntia
-    const uint32_t sensor_sample_count = 300; // Kuinka monta tulosta kerätään,ennen kuin lähetetään tiedot backendille. 300*2=600s= 10 minuuttia
-    bool first_send = true; // Ensimmäinen lähetys heti käynnistyessä, jotta voidaan määrittää laite yhdistetyksi
-
     bool button_was_pressed = false;
     uint32_t button_press_start_time = 0;
     bool five_sec_triggered = false;
     bool ten_sec_triggered = false;
    
-    uint32_t last_sensor_read_time = to_ms_since_boot(get_absolute_time());  // Määritetään viime mittaus tähän hetkeen, jotta varmasti saadaan DHT alustettua ennen mittauksia.
-    uint32_t last_cal_blink_time = 0; // Määritetään vilkkumisaika kalibroinnissa.
-    uint32_t cal_state_enter_time = 0; // Määritetään kalibroinnin tilojen aloituksen
+    uint32_t last_sensor_read_time = to_ms_since_boot(get_absolute_time());
+    uint32_t last_cal_blink_time = 0;
+    uint32_t cal_state_enter_time = 0;
 
-//DHT11
+    // DHT11
     dht11_data_t dht;
 
-    // Alustetaan virransyöttöpinni (GP15)
+    // Virransyöttöpinni (GP15)
     gpio_init(POWER_PIN);
     gpio_set_dir(POWER_PIN, GPIO_OUT);
-    gpio_put(POWER_PIN, 0); // Varmistetaan, että virta on aluksi pois päältä
+    gpio_put(POWER_PIN, 0); 
 
-    // Alustetaan ADC (Analog-to-Digital Converter)
+    // ADC
     adc_init();
     adc_gpio_init(ADC_PIN);
     adc_select_input(ADC_CHANNEL);
 
-    // Alustetaan LED
+    // Ulkoinen LED (GP13)
     gpio_init(LED_PIN);
     gpio_set_dir(LED_PIN, GPIO_OUT);
     gpio_put(LED_PIN, 0);
@@ -221,49 +96,37 @@ int main()
     // Annetaan USB-yhteydelle aikaa aueta ennen tulostelua
     led_play_sequence(SEQ_STARTUP);
     uint32_t wait_start = to_ms_since_boot(get_absolute_time());
-    while (to_ms_since_boot(get_absolute_time())- wait_start < 2000) {
+    while (to_ms_since_boot(get_absolute_time()) - wait_start < 2000)
+    {
         led_sequencer_update(to_ms_since_boot(get_absolute_time()));
         sleep_ms(1);
     }
 
-    printf("DIY Mullan Kosteusmittari (Pico 2W) käynnistetty!\n");
+    printf("DIY Mullan Kosteusmittari (Pico 2W) kaynnistetty!\n");
 
-    // LED raja-arvo
+    // Alustetaan TLS-verkkopino (CA-sertifikaatti)
+    network_init();
+
     bool led_state = false;
-
-    // Oletusarvo, jos backendistä ei ole vielä saatu asetuksia
-    //float moisture_threshold = 30.0f;
-    printf("Alustetaan Wi-Fi-piiri..\n");
-
     
-
-    // Asetetaan piiri Station-tilaan (yhdistää reitittimeen, ei luo omaa verkkoa)
+    printf("Alustetaan Wi-Fi-piiri..\n");
     cyw43_arch_enable_sta_mode();
 
     printf("Yhdistetaan verkkoon: %s\n", WIFI_SSID);
-
-    // Yritetään yhdistää verkkoon (aikakatkaisu 10 sekuntia eli 10000 ms)
-    // CYW43_AUTH_WPA2_MIXED_PSK toimii lähes kaikissa nykyaikaisissa kotiverkoissa
     if (cyw43_arch_wifi_connect_timeout_ms(WIFI_SSID, WIFI_PASSWORD, CYW43_AUTH_WPA2_MIXED_PSK, 10000))
     {
         printf("Virhe: Verkkoon yhdistaminen epaonnistui.\n");
     }
-    else {
-
+    else 
+    {
     printf("Yhdistetty onnistuneesti!\n");
     led_play_sequence(SEQ_ONLINE);
-    // Luetaan ja tulostetaan laitteen saama IP-osoite
-    // netif_default on lwIP-kirjaston oletusverkkoliitäntä (eli Picon Wi-Fi)
     printf("IP-osoite: %s\n", ip4addr_ntoa(netif_ip4_addr(netif_default)));
 }
 
-//GET /api/ settings (raja arvo )
-
+    // Haetaan raja-arvo backendista käynnistyksessä
 trigger_fetch = true;
 
-
-
-    // Hystereesi
     const float hysteresis = 5.0f;
 
     float temp_sum = 0.0f;
@@ -272,310 +135,295 @@ trigger_fetch = true;
     float adc_sum = 0.0f;
 
     int sample_count = 0;
+    int dht_sample_count = 0;
 
-
-while (1) {
-
-    // Määritetään tämän hetkinen aika
+while (1) 
+{
     uint32_t now = to_ms_since_boot(get_absolute_time());
     
-    //  Luetaan BOOTSEL-painikkeen tila
+    // BOOTSEL-painike ja LED-sekvensseri
     bool is_pressed = read_bootsel_button();
     led_set_continuous_long(is_pressed && !five_sec_triggered);
-    // Päivitetään led-sekvensserin tila
     led_sequencer_update(now);
 
-    // Tunnista lyhyt painallus, 5 s painallus j 10 s painallus
     bool short_press = false;
     bool long_press = false;
     bool reset_press = false;
 
-    if (is_pressed && !button_was_pressed) {
+    if (is_pressed && !button_was_pressed) 
+    {
         button_was_pressed = true;
         button_press_start_time = now;
         five_sec_triggered = false;
         ten_sec_triggered = false;
     }
-
-    else if (is_pressed && button_was_pressed) {
+    else if (is_pressed && button_was_pressed) 
+    {
         uint32_t held_time = now - button_press_start_time;
 
-        // 5 sekuntia pidetty pohjassa --> Kalibrointi
-        if (!five_sec_triggered && held_time >= 5000) {
+        if (!five_sec_triggered && held_time >= 5000) 
+        {
             five_sec_triggered = true;
             long_press = true;
-        }
-        // 10 sekuntia pidetty pohjassa --> arvojen resetointi
-        if (!ten_sec_triggered && held_time >= 10000) {
+        }  
+        if (!ten_sec_triggered && held_time >= 10000) 
+        {
             ten_sec_triggered = true;
             reset_press = true;
         }    
     }
-    else if (!is_pressed && button_was_pressed) {
-        // Lyhy painallus vain, jos kumpikaan pitkä raja ei lauennut
-        if (!five_sec_triggered && !ten_sec_triggered) {
+    else if (!is_pressed && button_was_pressed) 
+    {
+        if (!five_sec_triggered && !ten_sec_triggered) 
+        {
             short_press = true;
         }
         button_was_pressed = false;
     }
 
-    
-
     // TILAKONE
-    switch (current_state) {
-         // Pääsilmukka "NORMAL_STATE"
-        case STATE_NORMAL:
-        // Siirrytään kalibrointiin 5 s painalluksella
-        if (long_press) {
+    switch (current_state) 
+    {
+    case STATE_NORMAL:
+        if (long_press) 
+        {
             printf("\nSiirrytaan kalibrointitilaan.\n");
             printf("10 sekuntia painiketta pohjassa palautetaan tehdasasetukset.\n");
             current_state = STATE_CALIBRATE_INIT;
             break;
         }
     
-   
-
-    if (trigger_fetch && !is_sending) {
-            trigger_fetch = false;
-            fetch_settings();
+        // Valvotaan käynnissä olevaa HTTPS-pyyntöä (90 s timeout + vastaukset)
+        int new_threshold = 0;
+        network_event_t net_ev = network_poll(&new_threshold);
+        if (net_ev == NET_EVENT_MEASUREMENT_OK) 
+        {
+            printf("Mittaus tallennettu backendiin!\n");
+            led_play_sequence(SEQ_BACKEND_OK);
+            trigger_fetch = true; // Haetaan tuore raja-arvo mittauksen perään
+        } 
+        else if (net_ev == NET_EVENT_SETTINGS_OK) 
+        {
+            moisture_threshold = (float)new_threshold;
+            printf("Uusi raja-arvo kayttoon: %.0f %%\n", moisture_threshold);
+            led_play_sequence(SEQ_BACKEND_OK);
+        }  
+        else if (net_ev == NET_EVENT_ERROR || net_ev == NET_EVENT_TIMEOUT) 
+        {
+            led_play_sequence(SEQ_BACKEND_ERR);
+        }
+        
+        // Käynnistetään asetusten haku, kun verkko on vapaa ja Wi-Fi ylhäällä
+        if (trigger_fetch && !network_is_busy() && network_is_wifi_connected())
+        {
+            if (network_fetch_settings())
+            {
+                trigger_fetch = false;
+            }
         }
 
-
-    // Onko verkko lukittuna yli 15 sekuntia --> Pakotetaan se auki
-    if (is_sending && (now - network_request_start_time >= 15000)) {
-        printf("\n[TIMEOUT] Backend ei vastannut 15 sekunnissa! Pakotetaan verkko auki uusia yrityksia varten.\n\n");
-        network_request_start_time = now;
-        is_sending = false;
-        waiting_for_settings = false;
-        led_play_sequence(SEQ_BACKEND_ERR);
-    }
-
-    // Rinnakkaisuusajo mittaukselle:
-    if (now - last_sensor_read_time >= sensor_wait_time) {
-        last_sensor_read_time = now;
-        // luetaan DHT11
-        if (dht11_read(DHT11_PIN, &dht))
+        // Antureiden luku 2 s välein
+        if (now - last_sensor_read_time >= sensor_wait_time) 
         {
-            printf("Lampotila: %d C\n", dht.temperature);
-            printf("Ilmankosteus: %d %%\n", dht.humidity);
-        }
-        else
-        {
-            printf("DHT11 luku epaonnistui\n");
-        }
+            last_sensor_read_time = now;
+        
+            if (dht11_read(DHT11_PIN, &dht))
+            {
+                printf("Lampotila: %d C\n", dht.temperature);
+                printf("Ilmankosteus: %d %%\n", dht.humidity);
+                temp_sum += dht.temperature;
+                humidity_sum += dht.humidity;
+                dht_sample_count++;
+            }
+            else
+            {
+                printf("DHT11 luku epaonnistui\n");
+            }
 
-        // 12-bit conversion, assume max value == ADC_VREF == 3.3 V
-        const float conversion_factor = 3.3f / (1 << 12);
-        // 3. Luetaan mullankosteusanturi-funktio
-        uint16_t raw_value = read_soil_adc();
+            const float conversion_factor = 3.3f / (1 << 12);
+            uint16_t raw_value = read_soil_adc();
+            float moisture = calculate_moisture(raw_value);
+  
+            moisture_sum += moisture;
+            adc_sum += raw_value;
+            sample_count++;
 
-        // Lasketaan arvot prosentteina
-        float moisture = calculate_moisture(raw_value);
+            // Ulkoinen LED hystereesillä
+            if (!led_state && moisture < moisture_threshold)
+            {
+                gpio_put(LED_PIN, 1);
+                led_state = true;
+            }
+            if (led_state && moisture > (moisture_threshold + hysteresis))
+            {
+                gpio_put(LED_PIN, 0);
+                led_state = false;
+            }
 
-        temp_sum += dht.temperature;
-        humidity_sum += dht.humidity;
-        moisture_sum += moisture;
-        adc_sum += raw_value;
+            printf("Mullan kosteus (raaka-arvo): %d, Voltit %.2f V, Suhteellinen kosteus %.2f %%\n",
+                    raw_value, raw_value * conversion_factor, moisture);
 
-        sample_count++;
+            // 10 min keskiarvojen lähetys (tai ensimmäinen käynnistyslähetys)
+            bool ready_for_first_send = first_send && !network_is_busy() &&
+                                (dht_sample_count >= first_send_dht_target ||
+                                sample_count >= first_send_max_tries);
 
-        // LED päälle alle raja-arvon
-        if (!led_state && moisture < moisture_threshold)
-        {
-            gpio_put(LED_PIN, 1);
-            led_state = true;
-        }
-
-        // LED pois kun raja-arvo + hystereesi ylittyy
-        if (led_state && moisture > (moisture_threshold + hysteresis))
-        {
-            gpio_put(LED_PIN, 0);
-            led_state = false;
-        }
-
-        // Tulostetaan tulos
-        // Picon ADC on 12-bittinen, eli arvot ovat välillä 0 (0V) - 4095 (3.3V)
-        printf("Mullan kosteus (raaka-arvo): %d, Voltit %.2f V, Suhteellinen kosteus %.2f %%\n",
-               raw_value, raw_value * conversion_factor, moisture);
-
-        // lasketaan 10 min keskiarvot
-        if (sample_count >= sensor_sample_count || first_send && sample_count >= 1)
-        {
-            first_send = false;
-            int avg_temp = (int)(temp_sum / sample_count + 0.5f);
-            int avg_humidity = (int)(humidity_sum / sample_count + 0.5f);
-            int avg_adc = (int)(adc_sum / sample_count + 0.5f);
-            int avg_moisture = (int)(moisture_sum / sample_count + 0.5f);
+            if (sample_count >= sensor_sample_count || ready_for_first_send)
+            {
+                first_send = false;
+                int avg_temp = (dht_sample_count > 0) ? (int)(temp_sum / dht_sample_count + 0.5f) : 0;
+                int avg_humidity = (dht_sample_count > 0) ? (int)(humidity_sum / dht_sample_count + 0.5f) : 0;
+                int avg_adc = (int)(adc_sum / sample_count + 0.5f);
+                int avg_moisture = (int)(moisture_sum / sample_count + 0.5f);
           
-        //JSON
-        printf("\nLahetetaan tulosten keskiarvot... ");
-        led_play_sequence(SEQ_WIFI_SEND);
-        char json_body[200];
-        snprintf(json_body, sizeof(json_body),
-        "{\"token\":\"%s\", \"temp\":%d, \"airHumidity\":%d, \"soilMoisture_adc\":%d, \"soilMoisture_percent\":%d}",  
-        API_KEY,
-        avg_temp,
-        avg_humidity,
-        avg_adc,
-        avg_moisture
-        ); 
-        if (!is_sending) { // Estä uusi lähetys jos edellinen on kesken
-            is_sending = true;
-            network_request_start_time = now;
-        // HTTP-POST -pyyntö
-        static char http_request[400];
-        snprintf(http_request, sizeof(http_request),
-        "POST /api/measurements HTTP/1.1\r\n"
-        "Host: %s:3000\r\n"
-        "Content-Type: application/json\r\n"
-        "Content-Length: %d\r\n"
-        "Connection: close\r\n"
-        "\r\n"  
-        "%s",   
-        SERVER_ADDRESS, strlen(json_body), json_body);
-        // Avataan TCP-yhteys ja lähetetään data Raw API:lla
-        cyw43_arch_lwip_begin();
-        struct tcp_pcb *pcb = tcp_new();
-        if (pcb != NULL) {
-            ip_addr_t server_ip;
-            ipaddr_aton(SERVER_ADDRESS, &server_ip);
-            // Välitetään http_request-merkkijono takaisinkutsufunktioille (arg)
-            tcp_arg(pcb, http_request);
-            tcp_err(pcb, http_err_cb); 
-            // Yhdistetään IP-osoitteeseen porttiin 3000
-            tcp_connect(pcb, &server_ip, 3000, http_connected_cb);
-        } else {
-            printf("Virhe: Ei voitu luoda tcp_pcb-oliota.\n");
-            is_sending = false;
-        }
-        cyw43_arch_lwip_end();
-    } else {
-            printf("Verkko varattu, ohitetaan lähetys...\n");
-        }
+                if (!network_is_busy())
+                {
+                    printf("\nLahetetaan tulosten keskiarvot...\n");
+                    if (network_send_measurement(avg_temp, avg_humidity, avg_adc, avg_moisture))
+                    {
+                        led_play_sequence(SEQ_WIFI_SEND);
+                    }
+                    else 
+                    {
+                        led_play_sequence(SEQ_BACKEND_ERR);
+                    }
+                }
+                else
+                {
+                    printf("Verkko varattu, ohitetaan lahetys...\n");
+                }
     
-    temp_sum = 0.0f;
-    humidity_sum = 0.0f;
-    moisture_sum = 0.0f;
-    adc_sum = 0.0f;
-
-    sample_count = 0;
-}
-}
-break;
-
-case STATE_CALIBRATE_INIT:
-    if(!is_pressed){
-        printf("Aseta anturi KUIVAAN ja paina nappia\n");
-        printf("Siirry tallentamatta kuivaa arvoa painalla 5 sekuntia painiketta\n");
-            
-        led_play_sequence(SEQ_DRY);
-        last_cal_blink_time = now; // led-vilkku Ajastin käyntiin
-        cal_state_enter_time = now; // Timeout-ajastin käyntiin
-        current_state = STATE_CALIBRATE_DRY;
+                temp_sum = 0.0f;
+                humidity_sum = 0.0f;
+                moisture_sum = 0.0f;
+                adc_sum = 0.0f;
+                sample_count = 0;
+                dht_sample_count = 0;
+            }  
+        }
         break;
-    }
-    else if (now - last_cal_blink_time >= 500 && !reset_press) {
-                // Nopea syke 5-10 s välillä: "pidä vielä resettiin tai päästä irti"
+
+        case STATE_CALIBRATE_INIT:
+            if (!is_pressed)
+            {
+                printf("Aseta anturi KUIVAAN ja paina nappia\n");
+                printf("Siirry tallentamatta kuivaa arvoa painamalla 5 sekuntia painiketta\n");
+            
+                led_play_sequence(SEQ_DRY);
+                last_cal_blink_time = now;
+                cal_state_enter_time = now;
+                current_state = STATE_CALIBRATE_DRY;
+                break;
+            }
+            else if (now - last_cal_blink_time >= 500 && !reset_press) 
+            {
                 led_play_sequence(".");
                 last_cal_blink_time = now;
             }
-    if (reset_press) {
-        printf("Tehdasasetukset palautettu!\n");
 
-        // Palautetaan oletuskalibrointiarvot
-        is_custom_calibrated = false;
-        dry_adc = DEFAULT_DRY_ADC;
-        wet_adc = DEFAULT_WET_ADC;
-        printf("Kuiva: %.0f Märkä: %.0f \n\n", dry_adc, wet_adc);
-        led_play_sequence(SEQ_STARTUP);
-        // Nollataan mittaussummat ja palataan normaalitilaan
-        sample_count =0;
-        temp_sum = humidity_sum = moisture_sum = adc_sum = 0.0f;
-        last_sensor_read_time =now;
-        current_state = STATE_NORMAL;
-        network_request_start_time = now;
-    }
-    break;
+            if (reset_press) 
+            {
+                printf("Tehdasasetukset palautettu!\n");
 
-case STATE_CALIBRATE_DRY:
-    
-    if (!is_pressed && (now - cal_state_enter_time >= 10000)) {
-                printf("Kalibrointi aikakatkaistiin. Palataan normaaliin tilaan.\n");
+                is_custom_calibrated = false;
+                dry_adc = DEFAULT_DRY_ADC;
+                wet_adc = DEFAULT_WET_ADC;
+                printf("Kuiva: %.0f Marka: %.0f\n\n", dry_adc, wet_adc);
                 led_play_sequence(SEQ_STARTUP);
+
                 sample_count = 0;
+                dht_sample_count = 0;
                 temp_sum = humidity_sum = moisture_sum = adc_sum = 0.0f;
                 last_sensor_read_time = now;
                 current_state = STATE_NORMAL;
-                network_request_start_time = now;
+            }
+            break;
+
+        case STATE_CALIBRATE_DRY:
+            if (!is_pressed && (now - cal_state_enter_time >= 10000)) 
+            {
+                printf("Kalibrointi aikakatkaistiin. Palataan normaaliin tilaan.\n");
+                led_play_sequence(SEQ_STARTUP);
+                sample_count = 0;
+                dht_sample_count = 0;
+                temp_sum = humidity_sum = moisture_sum = adc_sum = 0.0f;
+                last_sensor_read_time = now;
+                current_state = STATE_NORMAL;
                 break;
             }
-    if (!is_pressed && (now - last_cal_blink_time >= 4000)) {
+            if (!is_pressed && (now - last_cal_blink_time >= 4000)) 
+            {
                 led_play_sequence(SEQ_DRY);
                 last_cal_blink_time = now;
             }
-    if (long_press) {
-        printf("Arvoa ei tallennettu. kuiva-arvo on %.0f.\nAseta anturi MARKAAN ja paina nappia.\n", dry_adc);
-        printf("Lopeta kalibrointi tallentamatta markaa arvoa painalla 5 sekuntia painiketta.\n");
-        led_play_sequence(SEQ_LOAD);
-        cal_state_enter_time = now; 
-        last_cal_blink_time = now;
-        current_state = STATE_CALIBRATE_WET;
-    }
-    else if (short_press) {
-        dry_adc = (float)read_soil_adc();
-        printf("Kuiva arvo tallennettu %.0f!\nAseta anturi MARKAAN ja paina nappia.\n", dry_adc);
-        is_custom_calibrated = true;
-        led_play_sequence(SEQ_SAVE);
-        cal_state_enter_time = now; 
-        last_cal_blink_time = now;
-        current_state = STATE_CALIBRATE_WET;
-    }
-    break;
+            
+            if (long_press) 
+            {
+                printf("Arvoa ei tallennettu. Kuiva-arvo on %.0f.\nAseta anturi MARKAAN ja paina nappia.\n", dry_adc);
+                printf("Lopeta kalibrointi tallentamatta markaa arvoa painamalla 5 sekuntia painiketta.\n");
+                led_play_sequence(SEQ_LOAD);
+                cal_state_enter_time = now; 
+                last_cal_blink_time = now;
+                current_state = STATE_CALIBRATE_WET;
+            }
+            else if (short_press) 
+            {
+                dry_adc = (float)read_soil_adc();
+                printf("Kuiva arvo tallennettu %.0f!\nAseta anturi MARKAAN ja paina nappia.\n", dry_adc);
+                is_custom_calibrated = true;
+                led_play_sequence(SEQ_SAVE);
+                cal_state_enter_time = now; 
+                last_cal_blink_time = now;
+                current_state = STATE_CALIBRATE_WET;
+            }
+            break;
 
-case STATE_CALIBRATE_WET:
-    if (!is_pressed && (now - cal_state_enter_time >= 10000)) {
+        case STATE_CALIBRATE_WET:
+            if (!is_pressed && (now - cal_state_enter_time >= 10000)) 
+            {
                 printf("Kalibrointi aikakatkaistiin. Palataan normaaliin tilaan.\n");
                 led_play_sequence(SEQ_STARTUP);
                 sample_count = 0;
+                dht_sample_count = 0;
                 temp_sum = humidity_sum = moisture_sum = adc_sum = 0.0f;
                 last_sensor_read_time = now;
                 current_state = STATE_NORMAL;
-                network_request_start_time = now;
                 break;
-    }
-    if (!is_pressed && (now - last_cal_blink_time >= 4000)) {
+            }
+            if (!is_pressed && (now - last_cal_blink_time >= 4000)) 
+            {  
                 led_play_sequence(SEQ_WET);
                 last_cal_blink_time = now;
             }
 
-    if (long_press || short_press) {
-    if (long_press) {
-        printf("Arvoa ei tallennettu. marka-arvo on %.0f.\n", wet_adc);
-        led_play_sequence(SEQ_LOAD);
-    }
-    else if (short_press) {
-        wet_adc = (float)read_soil_adc();
-        printf("Marka arvo tallennettu %.0f!\n", wet_adc);
-        is_custom_calibrated = true;
-        led_play_sequence(SEQ_SAVE);
-        
-    }
-    printf("Palataan takaisin normaaliin tilaan.\n\n");
+            if (long_press || short_press) 
+            {
+                if (long_press) 
+                {
+                    printf("Arvoa ei tallennettu. Marka-arvo on %.0f.\n", wet_adc);
+                    led_play_sequence(SEQ_LOAD);
+            }
+            else if (short_press) 
+            {
+                wet_adc = (float)read_soil_adc();
+                printf("Marka arvo tallennettu %.0f!\n", wet_adc);
+                is_custom_calibrated = true;
+                led_play_sequence(SEQ_SAVE);    
+                }
+                printf("Palataan takaisin normaaliin tilaan.\n\n");
     
-    sample_count = 0;
-    temp_sum = humidity_sum = moisture_sum = adc_sum = 0.0f;
-    last_sensor_read_time = now;
-    current_state = STATE_NORMAL;
-    network_request_start_time = now;
-    }
-    break;
-        
-}
-sleep_ms(1);
-}
-}
+                sample_count = 0;
+                dht_sample_count = 0;
+                temp_sum = humidity_sum = moisture_sum = adc_sum = 0.0f;
+                last_sensor_read_time = now;
+                current_state = STATE_NORMAL;
+            }
+            break;
+        }
 
-// Tämän funktion avulla saadaan arvot suhteelisena prosenttiarvona
+        sleep_ms(1);
+    }
+}
 
 float regression(float x)
 {
@@ -584,25 +432,24 @@ float regression(float x)
 
 float calculate_moisture(uint16_t adc)
 {
-
-
     if (adc <= dry_adc)
         return 0.0f;
-
     if (adc >= wet_adc)
         return 100.0f;
     if (wet_adc <= dry_adc) 
         return 0.0f;
 
     float moisture;
-    if(is_custom_calibrated) {
-        // Käyttäjäkalibrointi: Turvallinen lineaarinehn skaalaus koko ADC-alueelle
-        moisture = ((float)adc-(float)dry_adc) / ((float)wet_adc - (float) dry_adc) * 100.0f;
-    } else {
-
+    if (is_custom_calibrated) 
+    {
+        moisture = ((float)adc - dry_adc) / (wet_adc - dry_adc) * 100.0f;
+    } 
+    else
+    {
     moisture = (regression(adc) - regression(dry_adc)) / (regression(wet_adc) - regression(dry_adc)) * 100.0f;
     }
-    if (moisture< 0.0f) return 0.0f;
+    
+    if (moisture < 0.0f) return 0.0f;
     if (moisture > 100.0f) return 100.0f;
 
     return moisture;

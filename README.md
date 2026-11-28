@@ -98,12 +98,29 @@ Käyttöönotossa lähdetään liikkeelle kasaamalla Raspberry Pi Pico-laite kyt
 ```text
 firmware/
 ├── include/
-├── lib/dht11
+    ├── bootsel_button.h
+    ├── lwipopts.h
+    ├── mbedtls_config.h
+    ├── pico_led.h
+    └── wifi_config example.h
+├── lib/
+    ├── dht11/
+        ├── CMakeLists.txt
+        ├── dht11.c
+        └── dht11.h
+    └── network/
+        ├── CMakeLists.txt
+        ├── network.c
+        ├── network.h
+        └── render_cs.h
 ├── src/
+    ├── bootsel_button.c
+    ├── main.c
+    └── pico_led.c
 ├── wifi_config.h
 ├── CMakeLists.txt
-├── pico_sdk_import.cmake
-└── wifi_config example.h
+└── pico_sdk_import.cmake
+
 ```
 #### Firmwaren asennus
 Kun olet projekti-kansiossa terminaalissa/Powershellissä/CMD:ssä (cmake/make):

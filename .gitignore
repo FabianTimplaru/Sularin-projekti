@@ -16,4 +16,4 @@ dist/
 .env
 
 #WIFI Config file
-/firmware/wifi_config.h
+/firmware/include/wifi_config.h
