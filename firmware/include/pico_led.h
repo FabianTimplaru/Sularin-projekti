@@ -22,7 +22,6 @@ void set_internal_led(bool state);
 void toggle_internal_led(void);
 
 // Sekvensserin funktiot
-void led_sequencer_init(void);
 void led_play_sequence(const char *seq);
 void led_set_continuous_long(bool active);
 void led_sequencer_update(uint32_t now_ms); // Kutsutaan while-silmukassa

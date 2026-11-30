@@ -48,7 +48,7 @@ void led_sequencer_update(uint32_t now_ms) {
     }
     last_led_tick_time = now_ms;
 
-    // 1. Jos nappi on pohjassa, toistetaan pitkää pulssia (400 ms päällä, 200 ms pois)
+    // 1. Jos nappi on pohjassa, pidetään LED tasaisesti päällä
     if (continuous_mode) {
         return;
     }
