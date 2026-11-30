@@ -45,3 +45,4 @@ sularin-projekti/
 - **[Firmware ja laitteisto](firmware/README.md)** – komponenttilista, kytkennät, kääntäminen, kalibrointi ja TLS-toteutus
 - **[Backend](backend/README.md)** – REST API, PostgreSQL/Supabase-tietokanta, Render-julkaisu ja integraatio-ohjeet
 - **[Frontend](front/README.md)** – käyttöliittymä, SSE-päivitykset ja GitHub Pages -julkaisu
+- **[Testausraportti](TESTING.md)** – järjestelmän yhteistoimintatestit, virhetilanteet ja mittausvarmennus
