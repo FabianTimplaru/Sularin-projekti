@@ -30,9 +30,41 @@ Tämän takia laitteelle toteutettiin aikakatkaisutoiminto, joka vapauttaa verkk
 
 DHT11-ajurin testauksessa varmistettiin aikakatkaisut, tarkistussumma sekä virheellisten lukemien suodatus, jotta puuttuva anturi tai virheellinen luku (esim. $0\ ^\circ\text{C}$ / 0 %) ei jumita ohjelmaa tai vääristä keskiarvoja. Käyttäjäkalibrointia varten testattiin Picon `BOOTSEL`-painikkeen lukeminen sekä lyhyen, 5 sekunnin ja 10 sekunnin painalluksen tunnistus yhdessä sisäisen LED-sekvensserin kanssa.
 
-### HTTPS/TLS-yhteystestaus Renderiin
+### HTTPS/TLS-yhteystestaus Renderiin 28.11.2026
 
 Paikallisen palvelimen jälkeen firmware siirrettiin käyttämään julkaistua Render-backendiä (`sularin-backend.onrender.com`, portti 443). Testauksen alussa DNS-nimenselvitys epäonnistui, koska konfiguraatiossa olleeseen osoitteeseen oli jäänyt `https://`-etuliite ja lopun vinoviiva. Kun osoite korjattiin pelkäksi verkkotunnukseksi, TLS-kättely onnistui: `GET /api/settings` palautti tilakoodin `200` ja päivitti backendistä raja-arvon (28 %) Picolle, ja `POST /api/measurements` palautti `201`. Datan tallentuminen varmistettiin vielä backendin `/api/measurements/latest`-osoitteesta.
+
+### Hälytys-LEDin hystereesi ja raja-arvon etäpäivitys 1.12.2026
+
+Hälytys-LEDin toimintaa ja 5 prosenttiyksikön hystereesiä testattiin kytkemällä DIY-mullankosteusanturiin 2 kΩ vastus, jolla saatiin tasainen noin 18 % kosteuslukema (ADC ~2123–2131). Samalla testattiin kosteusrajan (`minMoistureThreshold`) etäpäivitystä Render-backendiin Postmanin `PATCH /api/settings` -pyynnöllä.
+
+Testin eteneminen:
+- **Lähtötilanne (raja 30 %, kosteus ~18 %):** Hälytys-LED palaa.
+- **Raja 30 % → 10 %:** Pico haki uuden raja-arvon backendistä ja LED sammui odotetusti.
+- **Raja 10 % → 20 %:** LED syttyi välittömästi uuden raja-arvon saavuttua (18 % < 20 %).
+- **Raja 20 % → 15 %:** Kosteuden vaihdellessa 17–19 % välillä LED pysyi päällä, koska hystereesin takia sammumisraja oli 20 % (15 % + 5 %).
+- **Raja 15 % → 13 %:** Sammumisrajaksi tuli 18 % (13 % + 5 %). LED pysyi päällä kaikilla alle 18 % lukemilla ja sammui heti kosteuden ylittäessä 18 % rajan.
+
+Sarjaporttiloki viimeisestä vaiheesta (raja 13 %, sammumisraja 18 %):
+
+```text
+Lahetetaan tulosten keskiarvot...
+Lahetetaan mittaus: {"token":"***","temp":22,"airHumidity":40,"soilMoisture_adc":2129,"soilMoisture_percent":18}
+HTTP-vastaus: 201
+Mittaus tallennettu backendiin!
+Haetaan asetukset backendista...
+Lampotila: 22 C
+Ilmankosteus: 40 %
+Mullan kosteus (raaka-arvo): 2130, Voltit 1.72 V, Suhteellinen kosteus 17.98 %  <-- LED päällä
+HTTP-vastaus: 200
+Uusi raja-arvo kayttoon: 13 %
+...
+Mullan kosteus (raaka-arvo): 2127, Voltit 1.71 V, Suhteellinen kosteus 17.84 %  <-- LED pysyy päällä
+Mullan kosteus (raaka-arvo): 2123, Voltit 1.71 V, Suhteellinen kosteus 17.66 %
+Mullan kosteus (raaka-arvo): 2128, Voltit 1.71 V, Suhteellinen kosteus 17.89 %
+Mullan kosteus (raaka-arvo): 2131, Voltit 1.72 V, Suhteellinen kosteus 18.02 %  <-- LED sammui
+```
+Hystereesi (+5 %) ja raja-arvon päivittyminen Renderin kautta Picolle toimivat suunnitellusti. Samalla varmistui, että mittausdatan lähetys (POST → 201), asetusten haku (GET → 200) sekä estämätön anturiluku toimivat samanaikaisesti.
 
 ## Backend ja Frontend
 
