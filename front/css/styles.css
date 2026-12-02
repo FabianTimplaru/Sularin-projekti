@@ -166,6 +166,30 @@ body {
     height: 100% !important;
 }
 
+/* Simulointi */
+
+.kaavioSelite {
+  display: flex;
+  gap: 16px;
+  justify-content: center;
+  margin-top: 8px;
+  font-size: 0.85rem;
+  color: #555;
+}
+
+.kaavioSelite .viiva {
+  display: inline-block;
+  width: 28px;
+  height: 0;
+  margin-right: 6px;
+  vertical-align: middle;
+  border-top: 2px solid #555;
+}
+
+.kaavioSelite .viivaSimuloitu {
+  border-top-style: dashed;
+}
+
 /* --- 6. Kosteuden raja-arvosäädin --- */
 .rajaKortti label {
     display: block;
@@ -313,4 +337,19 @@ body {
   display: flex;
   justify-content: flex-end;
   gap: 10px;
+}
+
+/* simulointi */
+#simuloituMerkki {
+  display: inline-block;
+  margin-top: 4px;
+  padding: 2px 8px;
+  font-size: 0.75rem;
+  color: #666;
+  background: #eee;
+  border-radius: 10px;
+}
+
+#simuloituMerkki.hidden {
+  display: none;
 }

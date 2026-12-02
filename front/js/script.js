@@ -16,9 +16,9 @@ function asetaTila(id, tila) {
   el.classList.toggle('online', tila === true);
   el.classList.toggle('offline', tila === false);
 }
-
+// --- Tilan päivitys ---
 function paivitaStatus() {
-  const viimeisin = measurements.at(-1);
+  const viimeisin = measurements.filter(m => !m.isSimulated).at(-1); // vain oikeat mittaukset vaikuttavat tilastatukseen
 
   if (!palvelinOnline) {
     asetaTila('tilaLaite', null); // harmaatila
@@ -39,6 +39,16 @@ const rajaNappi = document.getElementById('rajaTallenna');
 // --- Kaavioiden valikot ---
 const mittausValinta = document.getElementById('mittausValinta');
 const aikavaliValinta = document.getElementById('aikavaliValinta');
+
+// --- simuloidut ---
+const naytaSimuloitu = document.getElementById('naytaSimuloitu');
+const simuloituMerkki = document.getElementById('simuloituMerkki');
+
+function nakyvaData() {
+  return naytaSimuloitu.checked
+    ? measurements
+    : measurements.filter(m => !m.isSimulated);
+}
 
 // === 4. Datan haku ===
 async function haeData() { //Historia fets
@@ -64,6 +74,9 @@ async function haeRaja() {
     console.error('Rajan haku epäonnistui.', err);
   }
 }
+
+// === 5. Raja-arvosäätimen toiminnot ===
+// --- Salasanan kysyminen ---
 function kysySalasana() {
   return new Promise((resolve) => {
 
@@ -90,11 +103,10 @@ function kysySalasana() {
   });
 }
 
-// === 5. Raja-arvosäätimen toiminnot ===
 function naytaRaja() {
   rajaArvo.textContent = kosteusRajaSaadin.value + ' %';
 }
-
+// --- uuden raja-arvon lähetys ---
 async function lahetaRaja() {
     const salasana = await kysySalasana();
 
@@ -205,6 +217,14 @@ function paivitaKaavio(kaavio, rivit) {
       };
       break;
 
+    case 'viikko':
+      dateOptions = {
+        weekday: 'short',
+        day: 'numeric',
+        month: 'numeric'
+      };
+      break
+
     case 'kuukausi':
       dateOptions = {
         day: '2-digit',
@@ -225,7 +245,7 @@ function paivitaKaavio(kaavio, rivit) {
       dateOptions = {
         day: '2-digit',
         month: '2-digit',
-        year: 'numeric'
+        year: '2-digit'
       };
       break;
   }
@@ -244,6 +264,15 @@ function paivitaKaavio(kaavio, rivit) {
   kaavio.data.datasets[0].borderColor = colors[selectedMetric] || 'black';
   kaavio.data.datasets[0].label = selectedLabel;
   kaavio.data.datasets[0].data = rivit.map(r => r[selectedMetric]);
+  
+  // Simuloidut osuudet katkoviivalla, oikeat yhtenäisellä
+  kaavio.data.datasets[0].segment = {
+    borderDash: ctx =>
+      (rivit[ctx.p0DataIndex]?.isSimulated || rivit[ctx.p1DataIndex]?.isSimulated)
+        ? [6, 6]
+        : []
+  };
+
   kaavio.update();
 }
 
@@ -254,6 +283,10 @@ function paivitaHistoria() {
   switch (aikavaliValinta.value) {
     case 'paiva':
       startDate = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+      break;
+
+    case 'viikko':
+      startDate = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
       break;
 
     case 'kuukausi':
@@ -268,20 +301,34 @@ function paivitaHistoria() {
       startDate = null;
       break;
   }
+  
+  const pohja = nakyvaData();
 
   const filteredMeasurements = startDate
-    ? measurements.filter(m => new Date(m.timestamp) >= startDate)
-    : measurements;
-
+    ? pohja.filter(m => new Date(m.timestamp) >= startDate)
+    : pohja;
+  
   paivitaKaavio(historiaKaavio, filteredMeasurements);
 }
 
 // === 8. Mittauskorttien päivitys ===
-function paivitaMittausKortit(measurement) {
-  document.getElementById("arvoLampo").textContent = `${measurement.temp} °C`;
-  document.getElementById("arvoIlmanKosteus").textContent = `${measurement.airHumidity} %`;
-  document.getElementById("arvoMullanKosteus").textContent = `${measurement.soilMoisture_percent} %`;
+function paivitaMittausKortit() {
+  const m = nakyvaData().at(-1);
+
+  if (!m) {
+    document.getElementById("arvoLampo").textContent = '--';
+    document.getElementById("arvoIlmanKosteus").textContent = '--';
+    document.getElementById("arvoMullanKosteus").textContent = '--';
+    simuloituMerkki.classList.add('hidden');
+    return;
+  }
+
+  document.getElementById("arvoLampo").textContent = `${m.temp} °C`;
+  document.getElementById("arvoIlmanKosteus").textContent = `${m.airHumidity} %`;
+  document.getElementById("arvoMullanKosteus").textContent = `${m.soilMoisture_percent} %`;
+  simuloituMerkki.classList.toggle('hidden', !m.isSimulated);
 }
+
 
 // === 9. Käynnistys ja tapahtumankuuntelijat ===
 // --- SSE (Server-Sent Events) ---
@@ -307,7 +354,7 @@ function aloitaSSE() {
     console.log(data);
     measurements.push(data);
     paivitaHistoria();
-    paivitaMittausKortit(data);
+    paivitaMittausKortit();
     paivitaStatus();
   });
 }
@@ -317,10 +364,7 @@ haeData()
   .then(rivit => {
     measurements = rivit;
     paivitaHistoria();
-    const lastMeasurement = rivit.at(-1);
-    if (lastMeasurement) {
-      paivitaMittausKortit(lastMeasurement);
-    }
+    paivitaMittausKortit();
     paivitaStatus();
   })
   .catch(console.error)
@@ -339,3 +383,9 @@ haeRaja();
 mittausValinta.addEventListener('change', paivitaHistoria);
 
 aikavaliValinta.addEventListener('change', paivitaHistoria);
+
+// --- Simuloidun datan ruksi ---
+naytaSimuloitu.addEventListener('change', () => {
+  paivitaHistoria();
+  paivitaMittausKortit();
+});

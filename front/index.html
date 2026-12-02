@@ -31,6 +31,7 @@
       <!-- Nykyiset mittaukset -->
       <section class="nykyisetMittaukset">
         <h2>Viimeisimmät mittaukset</h2>
+        <small id="simuloituMerkki" class="hidden">Simuloitu mittaus</small>
         <!-- Mullankosteus -->
         <div class="mittausKortti">
           <span>Mullankosteus</span>
@@ -82,22 +83,29 @@
           <label for="aikavaliValinta">Aikaväli:</label>
           <select id="aikavaliValinta">
             <option value="paiva">Päivä</option>
+            <option value="viikko">Viikko</option>
             <option value="kuukausi">Kuukausi</option>
             <option value="vuosi">Vuosi</option>
             <option value="kaikki">Kaikki</option>
           </select>
-
+        </div>
+        <!-- Simuloidun datan ruksi -->
+        <div class="valintaRyhma">
+          <label for="naytaSimuloitu">
+            <input type="checkbox" id="naytaSimuloitu" checked>
+            Näytä simuloitu data
+          </label>
         </div>
       </div>
       <div class="kaavioSisalto">
         <canvas id="historiaKaavio"></canvas>
       </div>
-      <!-- Historiakaavio -->
+      <div class="kaavioSelite">
+        <span><i class="viiva viivaOikea"></i> Oikea data</span>
+        <span><i class="viiva viivaSimuloitu"></i> Simuloitu data</span>
+      </div>
     </div>
-
   </div>
-
-
 
   <!-- === 4. Alatunniste === -->
   <footer id="footer">
