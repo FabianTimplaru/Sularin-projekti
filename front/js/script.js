@@ -228,9 +228,7 @@ function paivitaKaavio(kaavio, rivit) {
     case 'kuukausi':
       dateOptions = {
         day: '2-digit',
-        month: '2-digit',
-        hour: '2-digit',
-        minute: '2-digit'
+        month: '2-digit'
       };
       break;
 
