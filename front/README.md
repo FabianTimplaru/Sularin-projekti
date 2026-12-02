@@ -32,3 +32,4 @@ Frontend koostuu staattisista HTML-, CSS- ja JavaScript-tiedostoista, joten se v
 Frontend voidaan avata avaamalla `index.html`-tiedosto selaimessa.
 
 Frontendin käyttö edellyttää, että backend-palvelin on käynnissä ja saavutettavissa määritetystä osoitteesta.
+
