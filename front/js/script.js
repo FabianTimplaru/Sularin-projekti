@@ -1,6 +1,7 @@
 // --- 1. Asetukset ja API-osoitteet ---
-const HISTORIA_URL = 'http://localhost:3000/api/measurements';
-const RAJA_URL = 'http://localhost:3000/api/settings';
+const API_URL = 'https://sularin-backend.onrender.com';
+const HISTORIA_URL = `${API_URL}/api/measurements`;
+const RAJA_URL = `${API_URL}/api/settings`;
 
 // --- 2. Sovelluksen tila ---
 let measurements = [];
@@ -244,7 +245,7 @@ function paivitaMittausKortit(measurement) {
 // --- SSE (Server-Sent Events) ---
 function aloitaSSE() {
   const eventSource = new EventSource(
-    'http://localhost:3000/api/measurements/stream'
+    `${API_URL}/api/measurements/stream`
   );
 
   eventSource.addEventListener('open', () => {
