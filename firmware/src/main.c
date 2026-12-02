@@ -61,6 +61,7 @@ int main()
 
     // Määritellään ajastukset toiminnoille
     const uint32_t sensor_wait_time = 2000;   // 2 sekuntia
+    const uint32_t calibration_timeout = 30000; // 30 sekuntia
     const uint32_t sensor_sample_count = 300; // 300 * 2 s = 10 minuuttia
     bool first_send = true; 
     const int first_send_dht_target = 1; // Haluttu määrä onnistuneita DHT-lukuja
@@ -306,8 +307,8 @@ while (1)
         case STATE_CALIBRATE_INIT:
             if (!is_pressed)
             {
-                printf("Aseta anturi KUIVAAN ja paina nappia\n");
-                printf("Siirry tallentamatta kuivaa arvoa painamalla 5 sekuntia painiketta\n");
+                printf("Aseta anturi KUIVAAN ja paina nappia.\n");
+                printf("Siirry tallentamatta kuivaa arvoa painamalla 5 sekuntia painiketta.\n");
             
                 led_play_sequence(SEQ_DRY);
                 last_cal_blink_time = now;
@@ -340,7 +341,7 @@ while (1)
             break;
 
         case STATE_CALIBRATE_DRY:
-            if (!is_pressed && (now - cal_state_enter_time >= 10000)) 
+            if (!is_pressed && (now - cal_state_enter_time >= calibration_timeout)) 
             {
                 printf("Kalibrointi aikakatkaistiin. Palataan normaaliin tilaan.\n");
                 led_play_sequence(SEQ_STARTUP);
@@ -379,7 +380,7 @@ while (1)
             break;
 
         case STATE_CALIBRATE_WET:
-            if (!is_pressed && (now - cal_state_enter_time >= 10000)) 
+            if (!is_pressed && (now - cal_state_enter_time >= calibration_timeout)) 
             {
                 printf("Kalibrointi aikakatkaistiin. Palataan normaaliin tilaan.\n");
                 led_play_sequence(SEQ_STARTUP);
