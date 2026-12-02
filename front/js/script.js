@@ -64,6 +64,31 @@ async function haeRaja() {
     console.error('Rajan haku epäonnistui.', err);
   }
 }
+function kysySalasana() {
+  return new Promise((resolve) => {
+
+    const modal = document.getElementById('passwordModal');
+    const input = document.getElementById('passwordInput');
+    const okBtn = document.getElementById('confirmPassword');
+    const cancelBtn = document.getElementById('cancelPassword');
+
+    modal.classList.remove('hidden');
+
+    input.value = '';
+    input.focus();
+
+    okBtn.onclick = () => {
+      modal.classList.add('hidden');
+      resolve(input.value);
+    };
+
+    cancelBtn.onclick = () => {
+      modal.classList.add('hidden');
+      resolve(null);
+    };
+
+  });
+}
 
 // === 5. Raja-arvosäätimen toiminnot ===
 function naytaRaja() {
@@ -71,7 +96,7 @@ function naytaRaja() {
 }
 
 async function lahetaRaja() {
-    const salasana = prompt('Anna salasana');
+    const salasana = await kysySalasana();
 
   if (salasana === null) {
     return; // käyttäjä painoi Peruuta
