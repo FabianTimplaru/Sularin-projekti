@@ -75,3 +75,15 @@ Julkaistun Render-palvelimen ja Supabasen PostgreSQL-tietokannan toiminta testat
 ### Frontendin testaus
 
 Verkkokäyttöliittymästä testattiin mittaushistorian haku, kaavioiden päivittyminen, reaaliaikainen SSE-yhteys sekä kosteusrajan säätäminen liukusäätimellä (10–50 %). Lisäksi tarkistettiin tilavalojen toiminta: palvelinvalo reagoi SSE-yhteyden katkeamiseen ja palautumiseen, ja anturivalo vaihtuu punaiseksi, jos viimeisimmästä mittauksesta on kulunut yli 11 minuuttia.
+
+
+## Koko järjestelmän testaus
+
+Testattiin koko järjestelmän yhteistoimintaa: Pico 2 W → Render (backend & Supabase) → GitHub Pages (frontend) → Pico 2 W.
+
+- **Mittaustietojen kulku:** Pico lähetti mittaustiedot normaalisti Render-backendille, ja ne näkyivät oikein verkkokäyttöliittymässä.
+- **Simuloidun datan suodatus:** Tietokantaan tallennettu simuloitu mittaushistoria näkyi käyttöliittymässä, ja sen sai suodatettua pois oikeiden mittausten tieltä.
+- **Raja-arvon muuttaminen frontendistä:** Mullankosteuden alarajaa (`minMoistureThreshold`) pystyi muuttamaan käyttöliittymän kautta Write API -avaimella (`SETTINGS_TOKEN`). Muutoksen tallentuminen Renderin backendiin varmistettiin myös Postmanilla (`GET /api/settings`).
+- **Asetuksen päivittyminen laitteelle:** Käyttöliittymästä tehty raja-arvon muutos päivittyi automaattisesti Picolle, kun laite lähetti seuraavan mittauksen backendille ja haki samalla ajantasaiset asetukset.
+
+Testauksen perusteella järjestelmän koko tiedonkulkuketju ja perustoiminnallisuudet toimivat suunnitellusti.
