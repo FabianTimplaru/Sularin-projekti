@@ -71,21 +71,38 @@ function naytaRaja() {
 }
 
 async function lahetaRaja() {
+    const salasana = prompt('Anna salasana');
+
+  if (salasana === null) {
+    return; // käyttäjä painoi Peruuta
+  }
   try {
     const arvo = Number(kosteusRajaSaadin.value);
     const response = await fetch(RAJA_URL, {
       method: 'PATCH',
-      headers: {
-        'Content-Type': 'application/json'
+       headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${salasana}`
       },
       body: JSON.stringify({
         "minMoistureThreshold": arvo
       })
     });
-    if (!response.ok) {
+      if (response.status === 200) {
+      minimiKosteus = arvo;
+      alert('Raja-arvo päivitetty');
+    }
+    else if (response.status === 401) {
+      alert('Väärä salasana');
+      haeRaja();
+    }
+    else if (response.status === 400) {
+      alert('Virheellinen raja-arvo');
+      haeRaja();
+    }
+    else {
       throw new Error('Virhe: ' + response.status);
     }
-    minimiKosteus = arvo;
     console.log(`Min kosteus: ${minimiKosteus}`);
   } catch (err) {
     console.error('Rajan muokkaminen epäonnistui', err);
