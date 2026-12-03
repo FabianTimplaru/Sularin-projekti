@@ -87,3 +87,54 @@ Testattiin koko järjestelmän yhteistoimintaa: Pico 2 W → Render (backend & S
 - **Asetuksen päivittyminen laitteelle:** Käyttöliittymästä tehty raja-arvon muutos päivittyi automaattisesti Picolle, kun laite lähetti seuraavan mittauksen backendille ja haki samalla ajantasaiset asetukset.
 
 Testauksen perusteella järjestelmän koko tiedonkulkuketju ja perustoiminnallisuudet toimivat suunnitellusti.
+
+
+## Käyttäjä kalibroinin testaus
+
+Pitämällä bootsel painiketta pohjassa 5 sekuntia Picon oma LED sammui ja laite siirtyi kaibrointi tilaan. Ohjeet tuli näkyviin sarjaporttilokiin. Kokeilin ensin molempien arvojen kalibrointia.
+
+```text
+Siirrytään kalibrointitilaan.
+10 sekuntia painiketta pohjassa palautetaan tehdasasetukset.
+Aseta anturi KUIVAAN ja paina nappia
+Siirry tallentamatta kuivaa arvoa painamalla 5 sekuntia painiketta
+Kalibrointi aikakatkaistiin. Palataan normaaliin tilaan.
+```
+Huomasin, että aikakatkaisun rajaksi asetettu 10 sekuntia on liian lyhyt aika. Muutaman yrityksen jälkeen onnitsuin toiminaan sen rajoisa, mutta aikaa täytyy pidentää käyttäjä helppouden vuoksi. 
+```text
+Siirrytään kalibrointitilaan.
+10 sekuntia painiketta pohjassa palautetaan tehdasasetukset.
+Aseta anturi KUIVAAN ja paina nappia
+Siirry tallentamatta kuivaa arvoa painamalla 5 sekuntia painiketta
+Kalibrointi aikakatkaistiin. Palataan normaaliin tilaan.
+Siirrytään kalibrointitilaan.
+10 sekuntia painiketta pohjassa palautetaan tehdasasetukset.
+Aseta anturi KUIVAAN ja paina nappia.
+Siirry tallentamatta kuivaa arvoa painamalla 5 sekuntia painiketta.
+Kuiva arvo tallennettu 3417!
+Aseta anturi MARKAAN ja paina nappia.
+Märkä arvo tallennettu 3784!
+Palataan takaisin normaaliin tilaan.
+```
+Sen jälkeen kokeilin kalibroida pelkästään märän arvon, jolloim ohitin kuivan kalibroinin painamalla uudestaan 5 sekuntia. 
+
+```text
+Siirrytään kalibrointitilaan.
+10 sekuntia painiketta pohjassa palautetaan tehdasasetukset.
+Aseta anturi KUIVAAN ja paina nappia
+Siirry tallentamatta kuivaa arvoa painamalla 5 sekuntia painiketta
+Arvoa ei tallennettu. Kuiva-arvo on 3417.
+Aseta anturi MARKAAN ja paina nappia.
+Lopeta kalibrointi tallentamatta markaa arvoa painamalla 5 sekuntia painiketta.
+Märkä arvo tallennettu 3763!
+Palataan takaisin normaaliin tilaan.
+```
+
+Viimeisenä koitin palautusta tehdasasetuksiin. 
+```text
+Siirrytään kalibrointitilaan.
+10 sekuntia painiketta pohjassa palautetaan tehdasasetukset.
+Tehdasasetukset palautettu!
+Kuiva: 1342 Märkä: 3200
+```
+Yhteenvetona kalibrointi toimii suunnitellusti ja ohjeet ovat selkeät. Muutettava asia on pidentää aikakatkaisua. 
