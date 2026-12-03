@@ -147,12 +147,29 @@ async function lahetaRaja() {
 }
 
 // === 6. Kaavion asetukset ja luonti ===
+let zoomattu = false; // true = käyttäjä on zoomannut tai panoroinut
+const VRK_MS = 24 * 60 * 60 * 1000;
+
+// Akselin muoto valitaan näkyvän aikavälin pituuden mukaan, joten se mukautuu zoomatessa
+function muotoileAkseli(arvo, spanMs) {
+  const d = new Date(arvo);
+  if (spanMs <= 1.5 * VRK_MS) {
+    return d.toLocaleTimeString('fi-FI', { hour: '2-digit', minute: '2-digit' });
+  }
+  if (spanMs <= 10 * VRK_MS) {
+    return d.toLocaleDateString('fi-FI', { weekday: 'short', day: 'numeric', month: 'numeric' });
+  }
+  if (spanMs <= 400 * VRK_MS) {
+    return d.toLocaleDateString('fi-FI', { day: 'numeric', month: 'numeric' });
+  }
+  return d.toLocaleDateString('fi-FI', { day: 'numeric', month: 'numeric', year: '2-digit' });
+}
+
 function luoKaavio(canvasId) {
   const ctx = document.getElementById(canvasId).getContext('2d');
   return new Chart(ctx, {
     type: 'line',
     data: {
-      labels: [],
       datasets: [
         {
           label: 'Mullan kosteus (%)',
@@ -160,22 +177,31 @@ function luoKaavio(canvasId) {
           borderColor: 'green',
           backgroundColor: 'transparent',
           yAxisID: 'yArvo',
-          tension: 0.3,
+          tension: 0,
           pointRadius: 0,
-          borderWidth: 2
+          pointHoverRadius: 4,
+          borderWidth: 2,
+          parsing: false,   // pakollinen decimationille
+          normalized: true
         }
       ]
     },
     options: {
       responsive: true,
       maintainAspectRatio: false,
-      interaction: { mode: 'index', intersect: false },
+      animation: false,
+      parsing: false,
+      interaction: { mode: 'nearest', axis: 'x', intersect: false },
       scales: {
         x: {
+          type: 'linear', // x = aikaleima millisekunteina
           ticks: {
             autoSkip: true,
             maxTicksLimit: 10,
-            maxRotation: 0
+            maxRotation: 0,
+            callback: function (arvo) {
+              return muotoileAkseli(arvo, this.max - this.min);
+            }
           }
         },
         yArvo: {
@@ -184,12 +210,11 @@ function luoKaavio(canvasId) {
             callback: (value) => {
               switch (mittausValinta.value) {
                 case 'soilMoisture_percent':
-                  return value + ' %';
                 case 'airHumidity':
                   return value + ' %';
                 case 'temp':
                   return value + ' °C';
-                case 'soilMoisture_adc':
+                default:
                   return value;
               }
             }
@@ -197,8 +222,37 @@ function luoKaavio(canvasId) {
         }
       },
       plugins: {
-        legend: {
-          display: false
+        legend: { display: false },
+        decimation: { enabled: true, algorithm: 'lttb' },
+        tooltip: {
+          callbacks: {
+            title: (items) => {
+              const d = new Date(items[0].parsed.x);
+              return d.toLocaleDateString('fi-FI', {
+                weekday: 'short', day: 'numeric', month: 'numeric', year: 'numeric'
+              }) + ' klo ' + d.toLocaleTimeString('fi-FI', { hour: '2-digit', minute: '2-digit' });
+            },
+            label: (ctx) => {
+              const nimi = mittausValinta.options[mittausValinta.selectedIndex].textContent;
+              return `${nimi}: ${ctx.parsed.y}`;
+            },
+            afterLabel: (ctx) =>
+              ctx.raw?.isSimulated ? 'Simuloitu mittaus' : 'Oikea mittaus'
+          }
+        },
+        zoom: {
+          pan: {
+            enabled: true,
+            mode: 'x',
+            modifierKey: 'shift', // shift + vedä = siirrä
+            onPanComplete: () => { zoomattu = true; }
+          },
+          zoom: {
+            wheel: { enabled: true, modifierKey: 'ctrl' }, // ctrl + rulla = zoom
+            pinch: { enabled: true },
+            mode: 'x',
+            onZoomComplete: () => { zoomattu = true; }
+          }
         }
       }
     }
@@ -206,74 +260,52 @@ function luoKaavio(canvasId) {
 }
 
 // === 7. Kaavion päivitys ja historian suodatus ===
-function paivitaKaavio(kaavio, rivit) {
-  let dateOptions;
-
-  switch (aikavaliValinta.value) {
-    case 'paiva':
-      dateOptions = {
-        hour: '2-digit',
-        minute: '2-digit'
-      };
-      break;
-
-    case 'viikko':
-      dateOptions = {
-        weekday: 'short',
-        day: 'numeric',
-        month: 'numeric'
-      };
-      break
-
-    case 'kuukausi':
-      dateOptions = {
-        day: '2-digit',
-        month: '2-digit',
-        hour: '2-digit',
-        minute: '2-digit'
-      };
-      break;
-
-    case 'vuosi':
-      dateOptions = {
-        day: '2-digit',
-        month: '2-digit'
-      };
-      break;
-
-    case 'kaikki':
-      dateOptions = {
-        day: '2-digit',
-        month: '2-digit',
-        year: '2-digit'
-      };
-      break;
-  }
-
-  kaavio.data.labels = rivit.map(r =>
-    new Date(r.timestamp).toLocaleString('fi-FI', dateOptions)
-  );
-  const selectedMetric = mittausValinta.value;
-  const selectedLabel = mittausValinta.options[mittausValinta.selectedIndex].textContent;
+function paivitaKaavio(kaavio, rivit, startDate, asetaNakyma = true) {
+  const metriikka = mittausValinta.value;
   const colors = {
     soilMoisture_percent: 'green',
     temp: 'red',
     airHumidity: 'blue',
     soilMoisture_adc: 'purple'
   };
-  kaavio.data.datasets[0].borderColor = colors[selectedMetric] || 'black';
-  kaavio.data.datasets[0].label = selectedLabel;
-  kaavio.data.datasets[0].data = rivit.map(r => r[selectedMetric]);
-  
-  // Simuloidut osuudet katkoviivalla, oikeat yhtenäisellä
-  kaavio.data.datasets[0].segment = {
-    borderDash: ctx =>
-      (rivit[ctx.p0DataIndex]?.isSimulated || rivit[ctx.p1DataIndex]?.isSimulated)
+
+  const ds = kaavio.data.datasets[0];
+  ds.borderColor = colors[metriikka] || 'black';
+  ds.label = mittausValinta.options[mittausValinta.selectedIndex].textContent;
+  ds.data = rivit.map(r => ({
+    x: new Date(r.timestamp).getTime(),
+    y: r[metriikka],
+    isSimulated: !!r.isSimulated
+  }));
+
+  // Simuloidut osuudet katkoviivalla. Tieto luetaan datasetistä indeksillä,
+  // koska decimation muuttaa pisteiden määrän
+  ds.segment = {
+    borderDash: ctx => {
+      const data = ctx.chart.data.datasets[ctx.datasetIndex].data;
+      return (data[ctx.p0DataIndex]?.isSimulated || data[ctx.p1DataIndex]?.isSimulated)
         ? [6, 6]
-        : []
+        : [];
+    }
   };
 
-  kaavio.update();
+  // Näkymän rajat asetetaan vain, jos käyttäjä ei ole zoomannut
+  const ensimmainen = rivit.length ? new Date(rivit[0].timestamp).getTime() : undefined;
+  const viimeinen = Date.now();
+
+  // Siirto ja zoom sallitaan koko datan alueella
+  kaavio.options.plugins.zoom.limits = {
+    x: { min: ensimmainen, max: viimeinen, minRange: 30 * 60 * 1000 }
+  };
+
+  // Näkymä asetetaan vain, jos käyttäjä ei ole zoomannut tai siirtänyt
+  if (asetaNakyma) {
+    kaavio.resetZoom?.('none');
+    kaavio.options.scales.x.min = startDate ? startDate.getTime() : ensimmainen;
+    kaavio.options.scales.x.max = viimeinen;
+  }
+
+  kaavio.update('none');
 }
 
 function paivitaHistoria() {
@@ -282,33 +314,23 @@ function paivitaHistoria() {
 
   switch (aikavaliValinta.value) {
     case 'paiva':
-      startDate = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+      startDate = new Date(now.getTime() - 24 * 60 * 60 * 1000);
       break;
-
     case 'viikko':
       startDate = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
       break;
-
     case 'kuukausi':
-      startDate = new Date(now.getFullYear(), now.getMonth(), 1);
+      startDate = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
       break;
-
     case 'vuosi':
-      startDate = new Date(now.getFullYear(), 0, 1);
+      startDate = new Date(now.getTime() - 365 * 24 * 60 * 60 * 1000);
       break;
-
     case 'kaikki':
       startDate = null;
       break;
   }
-  
-  const pohja = nakyvaData();
 
-  const filteredMeasurements = startDate
-    ? pohja.filter(m => new Date(m.timestamp) >= startDate)
-    : pohja;
-  
-  paivitaKaavio(historiaKaavio, filteredMeasurements);
+  paivitaKaavio(historiaKaavio, nakyvaData(), startDate, !zoomattu);
 }
 
 // === 8. Mittauskorttien päivitys ===
@@ -328,7 +350,20 @@ function paivitaMittausKortit() {
   document.getElementById("arvoMullanKosteus").textContent = `${m.soilMoisture_percent} %`;
   simuloituMerkki.classList.toggle('hidden', !m.isSimulated);
 }
+/* info*/
+const infoWrap = document.querySelector('.infoWrap');
 
+// Kosketuslaitteilla ja näppäimistöllä: klikkaus avaa ja sulkee
+document.getElementById('infoNappi').addEventListener('click', (e) => {
+  e.stopPropagation();
+  infoWrap.classList.toggle('auki');
+});
+
+// Klikkaus muualle tai Esc sulkee
+document.addEventListener('click', () => infoWrap.classList.remove('auki'));
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') infoWrap.classList.remove('auki');
+});
 
 // === 9. Käynnistys ja tapahtumankuuntelijat ===
 // --- SSE (Server-Sent Events) ---
@@ -382,7 +417,16 @@ haeRaja();
 // --- Kaavion valikoiden tapahtumat ---
 mittausValinta.addEventListener('change', paivitaHistoria);
 
-aikavaliValinta.addEventListener('change', paivitaHistoria);
+function nollaaZoom() {
+  zoomattu = false;
+  paivitaHistoria();
+}
+
+// Aikavälin vaihto nollaa zoomin
+aikavaliValinta.addEventListener('change', nollaaZoom);
+
+// Tuplaklikkaus kaaviossa nollaa zoomin (ei vaadi uutta nappia)
+document.getElementById('historiaKaavio').addEventListener('dblclick', nollaaZoom);
 
 // --- Simuloidun datan ruksi ---
 naytaSimuloitu.addEventListener('change', () => {

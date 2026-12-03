@@ -12,7 +12,7 @@
 </head>
 
 <body>
-
+  
   <!-- === 1. Sivun otsikko === -->
   <div id="otsikko" class="otsikko">
     <img src="icons/wateringcan.png" alt="" class="otsikkoIkoni">
@@ -21,6 +21,19 @@
     <span class="tila" id="tilaPalvelin"><i class="piste"></i> Palvelin</span>
     <span class="tila" id="tilaLaite"><i class="piste"></i> Anturi</span>
   </div>
+    <!--- INFO --->
+<div class="infoWrap">
+  <button id="infoNappi" class="infoNappi" type="button" aria-label="Näytä ohje">i</button>
+  <div id="infoPopup" class="infoPopup" role="tooltip">
+    <strong>Ohjaus</strong>
+    <p>
+      Shift + vedä: siirrä<br>
+      Ctrl + rulla: zoomaa<br>
+      Tuplaklikkaus: palauta näkymä<br>
+      Mobiilinäkymässä zoomaus kahdella sormella
+    </p>
+  </div>
+</div>
   </div>
 
   <!-- === 2. Mittausnäkymä === -->
@@ -32,13 +45,14 @@
       <section class="nykyisetMittaukset">
         <h2>Viimeisimmät mittaukset</h2>
         <small id="simuloituMerkki" class="hidden">Simuloitu mittaus</small>
+        <div class="mittausKortit">
+
         <!-- Mullankosteus -->
         <div class="mittausKortti">
           <span>Mullankosteus</span>
           <strong id="arvoMullanKosteus">-- %</strong>
         </div>
 
-        <div class="mittausKortit">
           <!-- Lämpötila -->
           <div class="mittausKortti">
             <span>Lämpötila</span>
@@ -132,7 +146,9 @@
 </div>
 
   <!-- === 5. Skriptit: Chart.js ennen sovelluskoodia === -->
-  <script src="chart/chart.js"></script><!--Paikallinen chart, muuta tarvittaessa-->
+  <script src="chart/chart.js"></script><!--Paikallisia kaikki, chart kaaviot, hammer kosketuseleet ja zoom-->
+  <script src="chart/hammer.js"></script> 
+  <script src="chart/zoomjs.js"></script>
   <script src="js/script.js"></script>
 
 </body>

@@ -32,6 +32,7 @@ body {
     gap: 12px;
     margin: 20px;
 }
+/* status */
 .tilat {
   margin-left: auto;
   display: flex;
@@ -55,7 +56,88 @@ body {
     font-size: 28px;
     font-weight: 600;
 }
+/* Info */
+.infoNappi {
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  margin-left: 16px;
+  padding: 0;
+  border: 2px solid var(--accent);
+  border-radius: 50%;
+  background: transparent;
+  color: var(--accent);
+  font-family: Georgia, serif;
+  font-size: 17px;
+  font-weight: 700;
+  font-style: italic;
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color 0.2s, color 0.2s;
+}
 
+.infoNappi:hover,
+.infoNappi:focus-visible {
+  background: var(--accent);
+  color: #fff;
+}
+.infoWrap {
+  position: relative;
+  flex-shrink: 0;
+  margin-left: 16px;
+}
+
+.infoPopup {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  width: min(260px, 80vw);
+  padding: 12px 14px;
+  background: var(--card);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 4px 14px rgba(38, 62, 45, 0.15);
+  font-size: 13px;
+  line-height: 1.45;
+  z-index: 1000;
+
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(-4px);
+  transition: opacity 0.15s, transform 0.15s, visibility 0.15s;
+}
+
+/* Näkymätön silta napin ja kuplan välissä, jotta hover ei katkea */
+.infoPopup::before {
+  content: "";
+  position: absolute;
+  top: -10px;
+  left: 0;
+  right: 0;
+  height: 10px;
+}
+
+.infoPopup strong {
+  display: block;
+  margin-top: 8px;
+  color: var(--accent-hover);
+}
+
+.infoPopup strong:first-child {
+  margin-top: 0;
+}
+
+.infoPopup p {
+  margin: 2px 0 0;
+}
+
+.infoWrap:hover .infoPopup,
+.infoWrap.auki .infoPopup {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+}
 /* --- 3. Pääasettelu --- */
 .kaaviot {
     display: grid;
@@ -82,7 +164,7 @@ body {
 
 .mittausKortit {
     display: grid;
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     gap: 14px;
 }
 
@@ -91,7 +173,7 @@ body {
     flex-direction: column;
     justify-content: center;
     gap: 8px;
-
+    min-width: 0;
     min-height: 95px;
     padding: 18px 22px;
 
@@ -201,12 +283,13 @@ body {
 
 .kosteusRajaSaadin {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 20px;
 }
 
 .kosteusRajaSaadin input[type="range"] {
-    flex: 1;
+    flex: 1 1 100%;
     min-width: 0;
     accent-color: var(--accent);
     cursor: pointer;
@@ -248,6 +331,10 @@ body {
     padding: 20px 0;
     font-size: 13px;
     color: var(--text-secondary);
+}
+/* käsilaitteille sormizoom */
+.kaavioSisalto canvas {
+  touch-action: pan-y;
 }
 
 /* === 8. Responsiivisuus === */
