@@ -75,3 +75,66 @@ Julkaistun Render-palvelimen ja Supabasen PostgreSQL-tietokannan toiminta testat
 ### Frontendin testaus
 
 Verkkokäyttöliittymästä testattiin mittaushistorian haku, kaavioiden päivittyminen, reaaliaikainen SSE-yhteys sekä kosteusrajan säätäminen liukusäätimellä (10–50 %). Lisäksi tarkistettiin tilavalojen toiminta: palvelinvalo reagoi SSE-yhteyden katkeamiseen ja palautumiseen, ja anturivalo vaihtuu punaiseksi, jos viimeisimmästä mittauksesta on kulunut yli 11 minuuttia.
+
+
+## Koko järjestelmän testaus
+
+Testattiin koko järjestelmän yhteistoimintaa: Pico 2 W → Render (backend & Supabase) → GitHub Pages (frontend) → Pico 2 W.
+
+- **Mittaustietojen kulku:** Pico lähetti mittaustiedot normaalisti Render-backendille, ja ne näkyivät oikein verkkokäyttöliittymässä.
+- **Simuloidun datan suodatus:** Tietokantaan tallennettu simuloitu mittaushistoria näkyi käyttöliittymässä, ja sen sai suodatettua pois oikeiden mittausten tieltä.
+- **Raja-arvon muuttaminen frontendistä:** Mullankosteuden alarajaa (`minMoistureThreshold`) pystyi muuttamaan käyttöliittymän kautta Write API -avaimella (`SETTINGS_TOKEN`). Muutoksen tallentuminen Renderin backendiin varmistettiin myös Postmanilla (`GET /api/settings`).
+- **Asetuksen päivittyminen laitteelle:** Käyttöliittymästä tehty raja-arvon muutos päivittyi automaattisesti Picolle, kun laite lähetti seuraavan mittauksen backendille ja haki samalla ajantasaiset asetukset.
+
+Testauksen perusteella järjestelmän koko tiedonkulkuketju ja perustoiminnallisuudet toimivat suunnitellusti.
+
+
+## Käyttäjä kalibroinin testaus
+
+Pitämällä bootsel painiketta pohjassa 5 sekuntia Picon oma LED sammui ja laite siirtyi kalibrointi tilaan. Ohjeet tuli näkyviin sarjaporttilokiin. Kokeilin ensin molempien arvojen kalibrointia.
+
+```text
+Siirrytään kalibrointitilaan.
+10 sekuntia painiketta pohjassa palautetaan tehdasasetukset.
+Aseta anturi KUIVAAN ja paina nappia
+Siirry tallentamatta kuivaa arvoa painamalla 5 sekuntia painiketta
+Kalibrointi aikakatkaistiin. Palataan normaaliin tilaan.
+```
+Huomasin, että aikakatkaisun rajaksi asetettu 10 sekuntia on liian lyhyt aika. Muutaman yrityksen jälkeen onnistuin toimimaan sen rajoissa, mutta aikaa täytyy pidentää käyttäjä helppouden vuoksi. 
+```text
+Siirrytään kalibrointitilaan.
+10 sekuntia painiketta pohjassa palautetaan tehdasasetukset.
+Aseta anturi KUIVAAN ja paina nappia
+Siirry tallentamatta kuivaa arvoa painamalla 5 sekuntia painiketta
+Kalibrointi aikakatkaistiin. Palataan normaaliin tilaan.
+Siirrytään kalibrointitilaan.
+10 sekuntia painiketta pohjassa palautetaan tehdasasetukset.
+Aseta anturi KUIVAAN ja paina nappia.
+Siirry tallentamatta kuivaa arvoa painamalla 5 sekuntia painiketta.
+Kuiva arvo tallennettu 3417!
+Aseta anturi MARKAAN ja paina nappia.
+Märkä arvo tallennettu 3784!
+Palataan takaisin normaaliin tilaan.
+```
+Sen jälkeen kokeilin kalibroida pelkästään märän arvon, jolloin ohitin kuivan kalibroinnin painamalla uudestaan 5 sekuntia. 
+
+```text
+Siirrytään kalibrointitilaan.
+10 sekuntia painiketta pohjassa palautetaan tehdasasetukset.
+Aseta anturi KUIVAAN ja paina nappia
+Siirry tallentamatta kuivaa arvoa painamalla 5 sekuntia painiketta
+Arvoa ei tallennettu. Kuiva-arvo on 3417.
+Aseta anturi MARKAAN ja paina nappia.
+Lopeta kalibrointi tallentamatta markaa arvoa painamalla 5 sekuntia painiketta.
+Märkä arvo tallennettu 3763!
+Palataan takaisin normaaliin tilaan.
+```
+
+Viimeisenä koitin palautusta tehdasasetuksiin. 
+```text
+Siirrytään kalibrointitilaan.
+10 sekuntia painiketta pohjassa palautetaan tehdasasetukset.
+Tehdasasetukset palautettu!
+Kuiva: 1342 Märkä: 3200
+```
+Yhteenvetona kalibrointi toimii suunnitellusti ja ohjeet ovat selkeät. Muutettava asia on pidentää aikakatkaisua. 
