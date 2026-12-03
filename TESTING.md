@@ -91,7 +91,7 @@ Testauksen perusteella järjestelmän koko tiedonkulkuketju ja perustoiminnallis
 
 ## Käyttäjä kalibroinin testaus
 
-Pitämällä bootsel painiketta pohjassa 5 sekuntia Picon oma LED sammui ja laite siirtyi kaibrointi tilaan. Ohjeet tuli näkyviin sarjaporttilokiin. Kokeilin ensin molempien arvojen kalibrointia.
+Pitämällä bootsel painiketta pohjassa 5 sekuntia Picon oma LED sammui ja laite siirtyi kalibrointi tilaan. Ohjeet tuli näkyviin sarjaporttilokiin. Kokeilin ensin molempien arvojen kalibrointia.
 
 ```text
 Siirrytään kalibrointitilaan.
@@ -100,7 +100,7 @@ Aseta anturi KUIVAAN ja paina nappia
 Siirry tallentamatta kuivaa arvoa painamalla 5 sekuntia painiketta
 Kalibrointi aikakatkaistiin. Palataan normaaliin tilaan.
 ```
-Huomasin, että aikakatkaisun rajaksi asetettu 10 sekuntia on liian lyhyt aika. Muutaman yrityksen jälkeen onnitsuin toiminaan sen rajoisa, mutta aikaa täytyy pidentää käyttäjä helppouden vuoksi. 
+Huomasin, että aikakatkaisun rajaksi asetettu 10 sekuntia on liian lyhyt aika. Muutaman yrityksen jälkeen onnistuin toimimaan sen rajoissa, mutta aikaa täytyy pidentää käyttäjä helppouden vuoksi. 
 ```text
 Siirrytään kalibrointitilaan.
 10 sekuntia painiketta pohjassa palautetaan tehdasasetukset.
@@ -116,7 +116,7 @@ Aseta anturi MARKAAN ja paina nappia.
 Märkä arvo tallennettu 3784!
 Palataan takaisin normaaliin tilaan.
 ```
-Sen jälkeen kokeilin kalibroida pelkästään märän arvon, jolloim ohitin kuivan kalibroinin painamalla uudestaan 5 sekuntia. 
+Sen jälkeen kokeilin kalibroida pelkästään märän arvon, jolloin ohitin kuivan kalibroinnin painamalla uudestaan 5 sekuntia. 
 
 ```text
 Siirrytään kalibrointitilaan.
